@@ -169,8 +169,8 @@
       const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(new Uint8Array(await file.arrayBuffer()), new alphaTab.Settings());
       const tex = new alphaTab.exporter.AlphaTexExporter().exportToString(score, new alphaTab.Settings());
       if (tex.length > 400000) return toast('파일이 너무 커서 올릴 수 없어요. 트랙을 줄인 파일로 다시 해 주세요.', 6000);
-      await createTab(score.title || file.name.replace(/\.[^.]+$/, ''), score.artist || '', tex, 'gp');
-      toast('올렸어요. 트랙이 여러 개면 위에서 골라 들을 수 있어요.');
+      const id = await createTab(score.title || file.name.replace(/\.[^.]+$/, ''), score.artist || '', tex, 'gp');
+      if (id) toast('올렸어요. 트랙이 여러 개면 위에서 골라 들을 수 있어요.');
     } catch (e) { toast('이 파일을 읽지 못했어요. Guitar Pro(gp3~gp8) 또는 MusicXML 파일인지 확인해 주세요.', 6000); }
   }
 

@@ -143,6 +143,13 @@ drop policy if exists "edit requests" on requests; create policy "edit requests"
 drop policy if exists "read notices" on notices;   create policy "read notices" on notices for select using (true);
 -- revisions, admin_secret 은 정책 없음 = 앱에서 읽거나 쓸 수 없음
 
+-- 앱(공개 키)이 표에 접근할 권한. 새 Supabase 프로젝트는 이것이 자동으로 주어지지 않을 수 있음
+grant usage on schema public to anon, authenticated;
+grant select, insert, update on songs, tabs, comments, requests to anon, authenticated;
+grant select on notices to anon, authenticated;
+grant execute on function add_play(text, uuid) to authenticated;
+grant execute on function post_notice(text, text, text) to authenticated;
+grant execute on function delete_notice(text, uuid) to authenticated;
 grant execute on function add_play(text, uuid) to anon;
 grant execute on function post_notice(text, text, text) to anon;
 grant execute on function delete_notice(text, uuid) to anon;
