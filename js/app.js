@@ -195,6 +195,7 @@
   Store.on('requests', () => renderRequests()); Store.on('notices', () => renderNotices());
   $('modeFoot').textContent = Store.live ? '곡과 수정 내용은 모두 공용 저장소에 바로 반영돼요. 고치기 전 내용은 자동으로 보관돼요.'
     : '체험 모드: 아직 서버가 연결되지 않아 이 브라우저에만 저장돼요. (config.js 설정 필요)';
+  $('demoBadge').hidden = Store.live;
   renderNick();
   window.addEventListener('DOMContentLoaded', async () => {
     if (!LM.nick) askNick(true); else connect();
