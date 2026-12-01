@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>리스메디아 악보창고</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230F7B6C'/%3E%3Cpath d='M7 10.5h18M7 14.5h18M7 18.5h18M7 22.5h18' stroke='white' stroke-width='1.3' opacity='.55'/%3E%3Cellipse cx='13.5' cy='20.5' rx='3.2' ry='2.4' transform='rotate(-20 13.5 20.5)' fill='white'/%3E%3Cpath d='M16.4 19.6V8.2l4.6 1.8' stroke='white' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app">
+  <header class="appbar">
+    <a class="brand" href="#/home" aria-label="리스메디아 악보창고 홈">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><path d="M7 10.5h18M7 14.5h18M7 18.5h18M7 22.5h18" stroke="var(--on-accent)" stroke-width="1.3" opacity=".55"/><ellipse cx="13.5" cy="20.5" rx="3.2" ry="2.4" transform="rotate(-20 13.5 20.5)" fill="var(--on-accent)"/><path d="M16.4 19.6V8.2l4.6 1.8" stroke="var(--on-accent)" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="brand-name">리스메디아 <b>악보창고</b></span>
+    </a>
+    <nav class="topnav" aria-label="주 메뉴">
+      <a href="#/home" data-nav="home">홈</a>
+      <a href="#/songs" data-nav="songs">가요</a>
+      <a href="#/tabs" data-nav="tabs">연주곡</a>
+      <a href="#/requests" data-nav="requests">요청</a>
+    </nav>
+    <div class="appbar-right">
+      <button class="online" id="onlineBtn" type="button" hidden><span class="dot"></span><span id="onlineCount">1</span>명 접속</button>
+      <button class="chip" id="nickChip" type="button" title="닉네임 바꾸기"></button>
+    </div>
+  </header>
+  <div class="online-pop" id="onlinePop" hidden>
+    <div class="pop-title">지금 접속 중</div>
+    <div id="onlineList"></div>
+    <form id="shoutForm" class="inline-form">
+      <input type="text" id="shoutText" maxlength="120" placeholder="접속한 모두에게 한마디" aria-label="확성기 메시지">
+      <button class="btn primary" type="submit">보내기</button>
+    </form>
+  </div>
+
+  <main id="views">
+    <!-- 홈 -->
+    <section class="view" id="view-home" hidden>
+      <div class="home">
+        <div class="home-hero">
+          <p class="hello" id="hello"></p>
+          <h1>오늘은 어떤 곡을 연주할까요</h1>
+          <div class="search-big">
+            <input type="search" id="homeSearch" placeholder="곡 제목, 가수, 가사로 찾기" aria-label="전체 곡 검색" autocomplete="off">
+          </div>
+          <ul class="search-results" id="homeResults" hidden></ul>
+        </div>
+        <div class="home-grid">
+          <section class="card notice-card" aria-labelledby="noticeH">
+            <div class="card-head"><h2 id="noticeH">공지사항</h2><button class="link" id="noticeAdmin" type="button">공지 쓰기</button></div>
+            <div id="noticeList"></div>
+          </section>
+          <section class="card" aria-labelledby="topH">
+            <div class="card-head"><h2 id="topH">많이 연주된 곡</h2><div class="seg" role="group" aria-label="종류">
+              <button type="button" class="on" data-top="all">전체</button><button type="button" data-top="song">가요</button><button type="button" data-top="tab">연주곡</button></div></div>
+            <ol class="rank" id="topList"></ol>
+          </section>
+          <section class="card" aria-labelledby="newH">
+            <div class="card-head"><h2 id="newH">최근 올라온 곡</h2></div>
+            <ul class="plain-list" id="newList"></ul>
+          </section>
+          <section class="card" aria-labelledby="reqH">
+            <div class="card-head"><h2 id="reqH">요청 게시판</h2><a class="link" href="#/requests">모두 보기</a></div>
+            <ul class="req-list" id="reqPreview"></ul>
+            <a class="btn wide" href="#/requests">곡 요청하기</a>
+          </section>
+        </div>
+        <p class="foot" id="modeFoot"></p>
+      </div>
+    </section>
+
+    <!-- 가요 -->
+    <section class="view split" id="view-songs" hidden>
+      <aside class="side" aria-label="가요 목록">
+        <div class="side-head">
+          <h1 class="side-title">가요</h1>
+          <button class="btn primary sm" id="newSongBtn" type="button">곡 올리기</button>
+        </div>
+        <div class="side-tools">
+          <input type="search" id="q" placeholder="제목, 가수, 키워드, 가사" aria-label="가요 검색" autocomplete="off">
+          <div class="row">
+            <select id="groupSel" aria-label="그룹"></select>
+            <select id="sortSel" aria-label="정렬">
+              <option value="title">제목순</option><option value="artist">가수순</option><option value="new">최신순</option><option value="play">많이 연주된 순</option><option value="rel">관련도순</option>
+            </select>
+          </div>
+        </div>
+        <ul class="list" id="songList"></ul>
+        <div class="list-note" id="listNote"></div>
+      </aside>
+      <div class="main">
+        <div class="empty" id="songEmpty"><p>목록에서 곡을 고르면 코드와 가사가 여기에 나와요.</p></div>
+        <article id="songBody" hidden>
+          <div class="doc-head">
+            <a class="back" href="#/songs">목록</a>
+            <div class="title-row">
+              <h1 id="sTitle"></h1>
+              <button class="icon-btn" id="editBtn" type="button">수정</button>
+            </div>
+            <div class="meta" id="sSub"></div>
+          </div>
+          <div class="toolbar" id="tools">
+            <div class="tgroup">
+              <span class="tlabel">키</span>
+              <div class="stepper">
+                <button type="button" id="flatBtn" aria-label="반음 내리기">−</button>
+                <select id="keySel" aria-label="키 선택"></select>
+                <button type="button" id="sharpBtn" aria-label="반음 올리기">+</button>
+              </div>
+            </div>
+            <div class="tgroup">
+              <span class="tlabel">코드</span>
+              <select id="levelSel" aria-label="코드 난이도">
+                <option value="4">원곡 코드</option><option value="3">분수코드 숨김</option>
+                <option value="2">기본·7·m7</option><option value="1">메이저·마이너만</option>
+              </select>
+            </div>
+            <div class="tgroup">
+              <span class="tlabel">글자</span>
+              <div class="stepper"><button type="button" id="fMinus" aria-label="글자 작게">−</button><span class="sval" id="fVal">18</span><button type="button" id="fPlus" aria-label="글자 크게">+</button></div>
+            </div>
+            <div class="tgroup grow"></div>
+            <button class="btn sm" id="viewBtn" type="button" aria-expanded="false">보기 설정</button>
+            <button class="btn sm" id="groupBtn" type="button" aria-expanded="false">그룹에 담기</button>
+            <button class="btn sm" id="spreadBtn" type="button" hidden>전파</button>
+          </div>
+          <div class="pop-panel" id="viewPop" hidden>
+            <label class="switch"><input type="checkbox" id="optChords"> 코드 보이기</label>
+            <label class="switch"><input type="checkbox" id="optBreaks"> 소절마다 줄바꿈</label>
+            <label class="switch"><input type="checkbox" id="optPager"> 반 화면 이동 버튼</label>
+            <label class="switch"><input type="checkbox" id="optRecv"> 전파 받기</label>
+            <div class="row"><span class="tlabel">줄 간격</span><div class="stepper"><button type="button" id="gMinus" aria-label="줄 간격 좁게">−</button><span class="sval" id="gVal">1.0</span><button type="button" id="gPlus" aria-label="줄 간격 넓게">+</button></div></div>
+            <div class="row"><button class="btn sm" id="pngBtn" type="button">이미지로 저장</button><button class="btn sm" id="fullBtn" type="button">전체화면</button></div>
+          </div>
+          <div class="pop-panel" id="groupPop" hidden>
+            <div id="groupChecks"></div>
+            <form class="inline-form" id="groupForm">
+              <input type="text" id="groupName" maxlength="20" placeholder="새 그룹 이름" aria-label="새 그룹 이름">
+              <button class="btn" type="submit">만들기</button>
+            </form>
+            <p class="hint">그룹은 이 기기에만 저장돼요. 그룹마다 키를 따로 기억해요.</p>
+          </div>
+          <div class="sheet" id="sheet"></div>
+          <div class="pager" id="pager">
+            <button type="button" id="upBtn" aria-label="반 화면 위로">▲</button>
+            <button type="button" id="downBtn" aria-label="반 화면 아래로">▼</button>
+          </div>
+          <section class="comments" id="songComments" aria-label="댓글"></section>
+        </article>
+
+        <form class="editor" id="editForm" hidden>
+          <div class="editor-head">
+            <h1 id="editTitle">곡 올리기</h1>
+            <div class="row">
+              <button class="btn" id="cancelBtn" type="button">취소</button>
+              <button class="btn primary" type="submit" id="saveBtn">저장</button>
+            </div>
+          </div>
+          <div class="import-bar">
+            <label class="btn file">PDF 악보에서 가져오기<input type="file" id="chordPdf" accept="application/pdf,.pdf"></label>
+            <label class="btn file">음원 파일로 코드 추정<input type="file" id="audioFile" accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac"></label>
+            <span class="status" id="importMsg" role="status"></span>
+          </div>
+          <div class="fields">
+            <label>곡 제목<input type="text" id="fTitle" required maxlength="120"></label>
+            <label>가수<input type="text" id="fArtist" maxlength="80"></label>
+            <label>원래 키<select id="fOrig"></select></label>
+            <label>권장 키<select id="fRec"></select></label>
+            <label>발매 연도<input type="text" id="fYear" inputmode="numeric" maxlength="4"></label>
+            <label>유튜브 링크<input type="url" id="fYt" maxlength="300" placeholder="https://youtu.be/..."></label>
+            <label class="span2">다른 검색어 (쉼표로 구분)<input type="text" id="fAlt" maxlength="200"></label>
+            <label class="span2">키워드 (쉼표로 구분: 계절, 장르, 분위기)<input type="text" id="fTags" maxlength="200"></label>
+          </div>
+          <label class="body-label">가사와 코드
+            <textarea id="fBody" spellcheck="false" placeholder="코드는 바뀌는 글자 바로 앞에 [G] 처럼 적어요.&#10;# 으로 시작하는 줄은 소절 이름이에요.&#10;&#10;# 1절&#10;[G]첫 줄 가사 [C]여기에&#10;&#10;# 후렴&#10;[D]후렴 가사"></textarea>
+          </label>
+          <div class="preview-wrap"><div class="tlabel">미리보기</div><div class="sheet" id="preview"></div></div>
+          <div class="editor-foot">
+            <label class="switch"><input type="checkbox" id="fReviewed"> 원곡과 대조해 검수 완료</label>
+            <button class="btn danger" id="delBtn" type="button" hidden>곡 삭제</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- 연주곡 -->
+    <section class="view split" id="view-tabs" hidden>
+      <aside class="side" aria-label="연주곡 목록">
+        <div class="side-head">
+          <h1 class="side-title">연주곡</h1>
+          <button class="btn primary sm" id="newTabBtn" type="button">새 타브</button>
+        </div>
+        <div class="side-tools">
+          <input type="search" id="tq" placeholder="제목, 연주자" aria-label="연주곡 검색" autocomplete="off">
+          <div class="row two">
+            <label class="btn file">PDF 악보 올리기<input type="file" id="tabPdfFile" accept="application/pdf,.pdf"></label>
+            <label class="btn file">Guitar Pro 올리기<input type="file" id="gpFile" accept=".gp,.gp3,.gp4,.gp5,.gpx,.musicxml,.xml,.mxl"></label>
+          </div>
+          <div class="status" id="tabUpMsg" role="status"></div>
+        </div>
+        <ul class="list" id="tabList"></ul>
+        <div class="list-note" id="tabListNote"></div>
+      </aside>
+      <div class="main">
+        <div class="empty" id="tabEmpty"><p>목록에서 곡을 고르세요. PDF 악보는 그대로 넘겨 보고, Guitar Pro 파일은 재생하고 구간반복할 수 있어요.</p></div>
+        <article id="tabBody" hidden>
+          <div class="doc-head">
+            <a class="back" href="#/tabs">목록</a>
+            <div class="title-row">
+              <h1 id="tTitle"></h1>
+              <button class="icon-btn" id="tabEditBtn" type="button">수정</button>
+            </div>
+            <div class="meta" id="tSub"></div>
+          </div>
+          <div class="player" id="playerBox">
+            <div class="player-main">
+              <button class="play" id="playBtn" type="button" disabled aria-label="재생">
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path id="playIcon" d="M8 5v14l11-7z" fill="currentColor"/></svg>
+              </button>
+              <button class="btn sm" id="stopBtn" type="button" disabled>처음으로</button>
+              <div class="tgroup"><span class="tlabel">속도</span>
+                <select id="speedSel" aria-label="재생 속도">
+                  <option value="0.5">50%</option><option value="0.6">60%</option><option value="0.75">75%</option>
+                  <option value="0.9">90%</option><option value="1" selected>100%</option><option value="1.25">125%</option>
+                </select></div>
+              <button class="btn sm" id="metroBtn" type="button" aria-pressed="false">메트로놈</button>
+              <button class="btn sm" id="countBtn" type="button" aria-pressed="false">예비박</button>
+              <button class="btn sm" id="tabOnlyBtn" type="button" aria-pressed="false">타브만</button>
+            </div>
+            <div class="player-loop">
+              <span class="tlabel">구간반복</span>
+              <input class="num" type="number" id="loopA" min="1" value="1" aria-label="시작 마디"><span class="tlabel">~</span>
+              <input class="num" type="number" id="loopB" min="1" value="4" aria-label="끝 마디"><span class="tlabel">마디</span>
+              <button class="btn sm" id="loopBtn" type="button">반복 켜기</button>
+              <span class="tlabel" id="barCount"></span>
+            </div>
+            <div class="player-tracks" id="trackBar" hidden></div>
+            <div class="status" id="tabStatus" role="status"></div>
+          </div>
+          <form class="pop-panel tab-editor" id="tabEdit" hidden>
+            <div class="fields">
+              <label>제목<input type="text" id="teTitle" maxlength="120"></label>
+              <label>연주자<input type="text" id="teArtist" maxlength="80"></label>
+            </div>
+            <div id="texFields">
+            <p class="hint">한 줄이 한 마디예요. <code>2.3</code> 은 3번 줄 2프렛, <code>(0.1 1.2)</code> 는 동시에 치는 음, <code>:8</code> 은 8분음표, <code>r</code> 은 쉼표, <code>|</code> 는 마디 끝이에요.</p>
+            <textarea id="teTex" spellcheck="false" aria-label="타브 글"></textarea>
+            </div>
+            <div class="row">
+              <button class="btn" id="teApply" type="button">악보에 반영</button>
+              <button class="btn primary" type="submit">저장</button>
+              <label class="switch"><input type="checkbox" id="teReviewed"> 검수 완료</label>
+              <span class="grow"></span>
+              <button class="btn danger" id="tabDel" type="button">삭제</button>
+            </div>
+          </form>
+          <div class="score" id="scoreBox"><div id="at"></div></div>
+          <div class="pdf-view" id="pdfView" hidden>
+            <div class="pdf-bar"><span class="tlabel" id="pdfInfo"></span><span class="grow"></span>
+              <div class="stepper"><button type="button" id="pdfZoomOut" aria-label="작게">−</button><span class="sval" id="pdfZoom">100%</span><button type="button" id="pdfZoomIn" aria-label="크게">+</button></div>
+              <a class="btn sm" id="pdfOpen" target="_blank" rel="noopener">원본 열기</a></div>
+            <div class="pdf-pages" id="pdfPages"></div>
+          </div>
+          <section class="comments" id="tabComments" aria-label="댓글"></section>
+        </article>
+      </div>
+    </section>
+
+    <!-- 요청 -->
+    <section class="view" id="view-requests" hidden>
+      <div class="narrow">
+        <h1 class="page-title">요청 게시판</h1>
+        <p class="page-sub">올라왔으면 하는 곡이나 고쳐야 할 점을 남겨 주세요. 해결되면 누구든 완료로 바꿀 수 있어요.</p>
+        <form class="card req-form" id="reqForm">
+          <input type="text" id="reqTitle" maxlength="120" placeholder="예) 홍이삭 - 사랑은 하니까 코드악보" aria-label="요청 제목" required>
+          <textarea id="reqBody" maxlength="1000" placeholder="자세한 내용 (선택)" aria-label="요청 내용"></textarea>
+          <div class="row"><span class="hint" id="reqAs"></span><span class="grow"></span><button class="btn primary" type="submit">요청 올리기</button></div>
+        </form>
+        <div class="seg" role="group" aria-label="요청 상태" id="reqFilter">
+          <button type="button" class="on" data-f="open">진행 중</button><button type="button" data-f="done">완료</button><button type="button" data-f="all">전체</button>
+        </div>
+        <ul class="req-list big" id="reqList"></ul>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabbar" aria-label="하단 메뉴">
+    <a href="#/home" data-nav="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg>홈</a>
+    <a href="#/songs" data-nav="songs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14M5 10h14M5 15h9M5 20h6"/></svg>가요</a>
+    <a href="#/tabs" data-nav="tabs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm10-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"/></svg>연주곡</a>
+    <a href="#/requests" data-nav="requests"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H9l-4 4z"/></svg>요청</a>
+  </nav>
+</div>
+
+<!-- 닉네임 입장 -->
+<div class="modal" id="nickModal" hidden>
+  <form class="modal-card" id="nickForm">
+    <svg class="mark lg" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><path d="M7 10.5h18M7 14.5h18M7 18.5h18M7 22.5h18" stroke="var(--on-accent)" stroke-width="1.3" opacity=".55"/><ellipse cx="13.5" cy="20.5" rx="3.2" ry="2.4" transform="rotate(-20 13.5 20.5)" fill="var(--on-accent)"/><path d="M16.4 19.6V8.2l4.6 1.8" stroke="var(--on-accent)" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <h2>리스메디아 악보창고</h2>
+    <p>곡을 올리거나 댓글을 남길 때 표시될 이름을 정해 주세요.</p>
+    <input type="text" id="nickInput" maxlength="20" placeholder="닉네임 또는 이름" aria-label="닉네임" required>
+    <button class="btn primary wide" type="submit">시작하기</button>
+  </form>
+</div>
+
+<!-- 공지 쓰기 -->
+<div class="modal" id="noticeModal" hidden>
+  <form class="modal-card left" id="noticeForm">
+    <h2>공지 쓰기</h2>
+    <input type="text" id="nTitle" maxlength="120" placeholder="제목" aria-label="공지 제목" required>
+    <textarea id="nBody" maxlength="3000" placeholder="내용" aria-label="공지 내용"></textarea>
+    <input type="password" id="nCode" placeholder="관리자 코드" aria-label="관리자 코드" required autocomplete="off">
+    <div class="row"><button class="btn" type="button" id="noticeCancel">닫기</button><span class="grow"></span><button class="btn primary" type="submit">올리기</button></div>
+  </form>
+</div>
+
+<div id="toasts" aria-live="polite"></div>
+
+<script src="config.js"></script>
+<script src="lib/supabase.min.js"></script>
+<script src="js/seed.js"></script>
+<script src="js/store.js"></script>
+<script src="js/chords.js"></script>
+<script src="js/app.js"></script>
+<script src="js/songs.js"></script>
+<script src="js/tabs.js"></script>
+</body>
+</html>

@@ -1,0 +1,204 @@
+/* 음원에서 코드 진행을 추정함: 크로마(12음 세기) + 코드 틀 맞추기 + 급한 바뀜 억제 */
+(function (root) {
+  const NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+  const QUALS = [['', [0,4,7], 0.02], ['m', [0,3,7], 0.02], ['7', [0,4,7,10], 0], ['m7', [0,3,7,10], 0]];
+  function fft(re, im) {
+    const n = re.length;
+    for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+    for (let len = 2; len <= n; len <<= 1) {
+      const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
+      for (let i = 0; i < n; i += len) { let cr = 1, ci = 0;
+        for (let k = 0; k < len / 2; k++) { const a = i + k, b = a + len / 2, xr = re[b] * cr - im[b] * ci, xi = re[b] * ci + im[b] * cr;
+          re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi; const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t; } }
+    }
+  }
+  /* samples: 모노 Float32Array. 결과: {chords:[{t, name}], key, duration} */
+  async function analyze(samples, sr, onProgress) {
+    const dec = Math.max(1, Math.round(sr / 11025)), fs = sr / dec, len = Math.floor(samples.length / dec);
+    const x = new Float32Array(len);
+    for (let i = 0; i < len; i++) { let s = 0; for (let k = 0; k < dec; k++) s += samples[i * dec + k]; x[i] = s / dec; }
+    const N = 4096, hop = 2048, win = new Float32Array(N);
+    for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1));
+    const binPc = new Int8Array(N / 2).fill(-1);
+    for (let b = 1; b < N / 2; b++) { const f = b * fs / N; if (f >= 62 && f <= 1050) binPc[b] = ((Math.round(69 + 12 * Math.log2(f / 440)) % 12) + 12) % 12; }
+    const frames = [], energy = [], re = new Float32Array(N), im = new Float32Array(N);
+    const total = Math.max(0, Math.floor((len - N) / hop) + 1);
+    for (let fi = 0; fi < total; fi++) {
+      const o = fi * hop; let en = 0;
+      for (let i = 0; i < N; i++) { const v = x[o + i]; re[i] = v * win[i]; im[i] = 0; en += v * v; }
+      fft(re, im);
+      const c = new Float32Array(12);
+      for (let b = 1; b < N / 2; b++) if (binPc[b] >= 0) c[binPc[b]] += Math.sqrt(Math.hypot(re[b], im[b]));
+      frames.push(c); energy.push(en / N);
+      if (onProgress && fi % 200 === 0) { onProgress(fi / total); await new Promise(r => setTimeout(r, 0)); }
+    }
+    const T = frames.length; if (!T) return { chords: [], key: 'C', duration: 0 };
+    const sm = frames.map((_, i) => { const c = new Float32Array(12); for (let k = Math.max(0, i - 2); k <= Math.min(T - 1, i + 2); k++) for (let p = 0; p < 12; p++) c[p] += frames[k][p]; return c; });
+    const maxEn = Math.max.apply(null, energy.slice().sort((a, b) => a - b).slice(-Math.max(1, T >> 3)));
+    const tpl = []; for (let r = 0; r < 12; r++) for (const [q, iv, bias] of QUALS) { const v = new Float32Array(12); iv.forEach(i => { v[(r + i) % 12] = 1; }); tpl.push({ name: NAMES[r] + q, v, n: Math.sqrt(iv.length), bias }); }
+    const S = tpl.length + 1, NONE = tpl.length, PEN = 0.07;
+    const score = sm.map((c, i) => { const row = new Float32Array(S); let nn = 0; for (let p = 0; p < 12; p++) nn += c[p] * c[p]; nn = Math.sqrt(nn) || 1;
+      for (let s = 0; s < NONE; s++) { let d = 0; const t = tpl[s]; for (let p = 0; p < 12; p++) d += c[p] * t.v[p]; row[s] = d / (nn * t.n) + t.bias; }
+      row[NONE] = energy[i] < maxEn * 0.002 ? 2 : 0; return row; });
+    let prev = Float32Array.from(score[0]); const back = [];
+    for (let i = 1; i < T; i++) { let bi = 0; for (let s = 1; s < S; s++) if (prev[s] > prev[bi]) bi = s;
+      const cur = new Float32Array(S), bk = new Int16Array(S);
+      for (let s = 0; s < S; s++) { if (prev[s] >= prev[bi] - PEN) { cur[s] = prev[s]; bk[s] = s; } else { cur[s] = prev[bi] - PEN; bk[s] = bi; } cur[s] += score[i][s]; }
+      back.push(bk); prev = cur; }
+    let st = 0; for (let s = 1; s < S; s++) if (prev[s] > prev[st]) st = s;
+    const path = new Int16Array(T); path[T - 1] = st; for (let i = T - 1; i > 0; i--) { st = back[i - 1][st]; path[i - 1] = st; }
+    const dt = hop / fs; let segs = [];
+    for (let i = 0; i < T; i++) { if (!segs.length || segs[segs.length - 1].s !== path[i]) segs.push({ s: path[i], t: i * dt, n: 1 }); else segs[segs.length - 1].n++; }
+    segs = segs.filter(g => g.n * dt >= 0.5 && g.s !== NONE);
+    const chords = []; for (const g of segs) { const name = tpl[g.s].name; if (!chords.length || chords[chords.length - 1].name !== name) chords.push({ t: g.t, name }); }
+    const sum = new Float32Array(12); frames.forEach(c => { for (let p = 0; p < 12; p++) sum[p] += c[p]; });
+    const MAJ = [6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88], MIN = [6.33,2.68,3.52,5.38,2.6,3.53,2.54,4.75,3.98,2.69,3.34,3.17];
+    const corr = (prof, r) => { let ma = 0, mb = 0; for (let p = 0; p < 12; p++) { ma += sum[(p + r) % 12]; mb += prof[p]; } ma /= 12; mb /= 12; let n = 0, da = 0, db = 0; for (let p = 0; p < 12; p++) { const a = sum[(p + r) % 12] - ma, b = prof[p] - mb; n += a * b; da += a * a; db += b * b; } return n / Math.sqrt(da * db || 1); };
+    let best = -2, key = 'C'; const KM = ['C','Db','D','Eb','E','F','F#','G','Ab','A','Bb','B'], Km = ['Cm','C#m','Dm','Ebm','Em','Fm','F#m','Gm','G#m','Am','Bbm','Bm'];
+    for (let r = 0; r < 12; r++) { const a = corr(MAJ, r), b = corr(MIN, r); if (a > best) { best = a; key = KM[r]; } if (b > best) { best = b; key = Km[r]; } }
+    return { chords, key, duration: len / fs };
+  }
+  const mmss = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
+  /* 가사 줄이 있으면 줄 길이에 비례해 코드를 나눠 얹고, 없으면 시간표가 붙은 코드 진행표를 만듦 */
+  function draft(chords, lyricLines) {
+    const lines = (lyricLines || []).map(l => l.trim()).filter(Boolean);
+    if (!chords.length) return '';
+    if (!lines.length) { const out = []; for (let i = 0; i < chords.length; i += 4) { if (i % 16 === 0) out.push((i ? '\n' : '') + '# ' + mmss(chords[i].t)); out.push(chords.slice(i, i + 4).map(c => '[' + c.name + ']').join('    ')); } return out.join('\n'); }
+    const lyr = lines.filter(l => !l.startsWith('#')), totalLen = lyr.reduce((a, l) => a + l.length, 0) || 1;
+    let ci = 0, used = 0; const out = [];
+    for (const l of lines) {
+      if (l.startsWith('#')) { out.push('', l); continue; }
+      used += l.length; const upto = Math.max(ci + 1, Math.round(chords.length * used / totalLen));
+      const mine = chords.slice(ci, Math.min(chords.length, upto)); ci += mine.length;
+      const words = l.split(/(\s+)/); const starts = []; let pos = 0; words.forEach(w => { if (w.trim()) starts.push(pos); pos += w.length; });
+      const ins = mine.map((c, k) => ({ at: starts[Math.min(starts.length - 1, Math.floor(k * starts.length / mine.length))] || 0, c: c.name }));
+      let s = l; for (let k = ins.length - 1; k >= 0; k--) s = s.slice(0, ins[k].at) + '[' + ins[k].c + ']' + s.slice(ins[k].at);
+      out.push(s);
+    }
+    return out.join('\n').trim();
+  }
+  /* PDF 글자 조각(위치 포함)을 "코드 줄 + 가사 줄"로 묶어 [코드]가사 형식으로 바꿈. 글자가 들어 있는 PDF만 됨 */
+  const CH = /^[A-G][#b]?(maj|min|dim|aug|sus|add|m|M)?[0-9]{0,2}((sus|add|maj|M)[0-9]{0,2}|[#b+\-][0-9]{1,2}|\([^)]{1,6}\))*(\/[A-G][#b]?)?$/;
+  const SEC = /^[\[(<]?\s*(verse|chorus|bridge|intro|outro|pre-?chorus|interlude|hook|간주|전주|후주|후렴|브릿지|브리지|벌스|코러스|[0-9]\s*절)[^\n]{0,12}$/i;
+  const normCh = t => t.replace(/♯/g, '#').replace(/♭/g, 'b').replace(/^[|:\s]+|[|:\s]+$/g, '');
+  /* 악보 PDF 읽기: 1) 제목·가수·조표를 먼저 읽고 2) 음표 글꼴은 버리되 코드에 붙은 #·b만 살려 코드 줄을 뽑고
+     3) 가사 없는 코드 줄은 코드만 남기고 4) 코드 줄 아래 가사 줄은 가로 위치로 맞춰 얹음. 쪽 머리글·바닥글은 버림 */
+  const HAN = /[가-힣]/, MARK = /^(mf|mp|f{1,3}|p{1,3}|sfz|rit\.?|cresc\.?|dim\.?|decresc\.?|d\.?\s?s\.?|d\.?\s?c\.?|fine|coda|to coda|a tempo|tempo|simile|capo.*|[0-9.\s]+|[♩♪=\s0-9]+)$/i;
+  const MUSICFONT = /maestro|petrucci|bravura|sonata|emmentaler|leland|petaluma|engraver|gonville|feta|opus|inkpen|helsinki|norfolk|november|musescore|mscore|finale|sibelius|music|notation|dingbat|symbol|wingding/i, TEXTFONT = /text|chord|lyric/i;
+  const isMusic = f => MUSICFONT.test(f || '') && !TEXTFONT.test(f || '');
+  const BASS = /^\/[A-G][#b]?$/;
+  function buildRow(r) {
+    r.items.sort((a, b) => a.x - b.x); r.text = ''; r.xs = []; let prevIt = null; r.font = r.items[0].font || '';
+    const pieceRow = r.items.every(i => /^[A-G#b♯♭\/mMajsudig0-9+()\-\s.|:xNC%]*$/.test(i.s));
+    for (const it of r.items) {
+      const bare = it.s.trim(); if (!bare.replace(/_+/g, '')) continue;
+      const cw = it.w / Math.max(1, it.s.length), han = HAN.test(it.s);
+      if (/^[-–—－]+$/.test(bare)) { r.join = !han && bare !== '－'; continue; }
+      if (prevIt) {
+        const gap = it.x - (prevIt.x + prevIt.w), hy = r.join || /[-–]$/.test(prevIt.s.trim());
+        const syl = han && HAN.test(prevIt.s) && bare.length <= 1 && prevIt.s.trim().length <= 1;
+        if (hy) { r.text = r.text.replace(/[-–\s]+$/, ''); r.xs.length = r.text.length; }
+        else if (((syl ? gap > r.h * 3.2 : gap > r.h * 0.25) || (pieceRow && /^[A-G]/.test(bare) && !/\/$/.test(prevIt.s.trim()))) && r.text && !/\s$/.test(r.text)) { r.text += ' '; r.xs.push(prevIt.x + prevIt.w); }
+      }
+      r.join = false;
+      for (let k = 0; k < it.s.length; k++) {
+        const c = it.s[k];
+        if (c === '_' || c === '－' || (han && /\s/.test(c))) continue;      /* 악보 가사는 음절 사이 빈칸이 음표 간격이라 붙임 */
+        if (/\s/.test(c) && (!r.text || /\s$/.test(r.text))) continue;
+        r.text += c; r.xs.push(it.x + cw * k);
+      }
+      prevIt = it;
+    }
+    const txt = r.text.replace(/\s+/g, ' ').trim(); r.clean = txt; r.toks = [];
+    const re = /\S+/g; let m; while ((m = re.exec(r.text))) r.toks.push({ t: normCh(m[0]), x: r.xs[m.index] });
+    const real = r.toks.filter(t => t.t && !/^(x\d+|\d+x|N\.?C\.?|%|[-–—]+|\d+\.?)$/i.test(t.t));
+    r.chord = real.length > 0 && real.every(t => CH.test(t.t) || BASS.test(t.t)) && real.some(t => CH.test(t.t) || BASS.test(t.t)); r.chords = real;
+    const words = txt.split(' ').filter(Boolean), han = (txt.match(/[가-힣]/g) || []).length, uniq = new Set(words).size;
+    const avg = words.length ? txt.replace(/\s/g, '').length / words.length : 0;
+    r.lyric = !r.chord && !MARK.test(txt) && !(words.length >= 4 && uniq <= 2) && (han >= 2 || (words.filter(w => /^[A-Za-z',.!?]{2,}$/.test(w)).length >= 2 && avg >= 1.8));
+  }
+  function mergeLine(ch, ly) {
+    let line = ly.text.replace(/\s+$/, ''); const ins = [];
+    for (const c of ch.chords) { let k = 0; while (k < line.length && ly.xs[k] + ly.h * 0.3 < c.x) k++; while (k > 0 && k < line.length && /\s/.test(line[k - 1]) === false && /\s/.test(line[k]) ) k++; ins.push({ k, t: c.t }); }
+    for (let j = ins.length - 1; j >= 0; j--) { const pad = ins[j].k >= line.length && !/\s$/.test(line) ? ' ' : ''; line = line.slice(0, ins[j].k) + pad + '[' + ins[j].t + ']' + line.slice(ins[j].k); }
+    return line.replace(/^(\[[^\]]+\])?\s*\d\s*[.)]\s*/, '$1');
+  }
+  const SHARPKEYS = ['C', 'G', 'D', 'A', 'E', 'B', 'F#'], FLATKEYS = ['C', 'F', 'Bb', 'Eb', 'Ab', 'Db', 'Gb'], RELMIN = { C: 'Am', G: 'Em', D: 'Bm', A: 'F#m', E: 'C#m', B: 'G#m', 'F#': 'Ebm', F: 'Dm', Bb: 'Gm', Eb: 'Cm', Ab: 'Fm', Db: 'Bbm', Gb: 'Ebm' };
+  function keyFromSignature(items) {
+    const mus = items.filter(i => isMusic(i.font) && (i.h || 0) >= 15 && i.str);
+    const clefs = mus.filter(i => /^[&?B]/.test(i.str.trim())).sort((a, b) => b.y - a.y || a.x - b.x);
+    if (!clefs.length) return '';
+    const c = clefs[0]; let sh = 0, fl = 0;
+    mus.forEach(i => { const t = i.str.replace(/\s/g, ''); if (i !== c && /^[#b]+$/.test(t) && Math.abs(i.y - c.y) < 24 && i.x > c.x + 4 && i.x < c.x + (c.w || 16) + 34) { if (t[0] === '#') sh += t.length; else fl += t.length; } });
+    return sh ? SHARPKEYS[Math.min(sh, 6)] : fl ? FLATKEYS[Math.min(fl, 6)] : 'C';
+  }
+  function pdfToBody(pages) {
+    const rows = [], headItems = [];
+    const key0 = pages.length ? keyFromSignature(pages[0]) : '';
+    pages.forEach((items, pi) => {
+      const text = items.filter(i => i.str && i.str.trim() && !isMusic(i.font)).map(i => ({ s: i.str, x: i.x, y: i.y, w: i.w, h: i.h || 10, font: i.font || '' }));
+      /* 음표 글꼴로 찍힌 작은 #·b 가 코드 글자 바로 오른쪽 위에 붙어 있으면 코드의 일부로 되살림 */
+      items.filter(i => isMusic(i.font) && (i.h || 0) < 16 && /^[#b]$/.test((i.str || '').trim())).forEach(a => {
+        const host = text.find(t => Math.abs(a.x - (t.x + t.w)) < 2.6 && a.y - t.y > -2 && a.y - t.y < 9 && /[A-G]$|\/[A-G]$/.test(t.s.trim()));
+        if (host) text.push({ s: a.str.trim(), x: a.x, y: host.y, w: a.w, h: host.h, font: host.font });
+      });
+      text.sort((a, b) => b.y - a.y || a.x - b.x); let cur = null;
+      for (const it of text) {
+        if (!cur || Math.abs(cur.y - it.y) > Math.max(2, it.h * 0.45)) { cur = { page: pi, y: it.y, h: it.h, items: [] }; rows.push(cur); }
+        cur.items.push(it); cur.h = Math.max(cur.h, it.h);
+      }
+    });
+    rows.forEach(buildRow);
+    /* 쪽마다 첫 코드 줄보다 위에 있는 글은 머리글: 첫 쪽이면 제목·가수, 다른 쪽이면 버림 */
+    const firstOn = {}; rows.forEach(r => { if (firstOn[r.page] == null && (r.chord || (SEC.test(r.clean) && !r.chord))) firstOn[r.page] = r; });
+    const hasChords = rows.some(r => r.chord);
+    const isHead = r => firstOn[r.page] && r !== firstOn[r.page] && r.y > firstOn[r.page].y + firstOn[r.page].h * 0.5;
+    rows.filter(r => r.page === 0 && isHead(r)).forEach(r => r.items.forEach(i => { if (i.s.trim() && !MARK.test(i.s.trim())) headItems.push(i); }));
+    let title = '', artist = '';
+    if (headItems.length) {
+      const big = headItems.slice().sort((a, b) => b.h - a.h)[0]; title = big.s.trim();
+      headItems.filter(i => i !== big && i.h >= big.h * 0.6 && i.y < big.y && big.y - i.y < big.h * 1.6).sort((a, b) => b.y - a.y).forEach(i => { title += ' ' + i.s.trim(); });
+      const credit = w => { for (const i of headItems) { if (i === big || title.indexOf(i.s.trim()) >= 0) continue; const t = i.s.trim(); let m = new RegExp('^(.{1,30}?)\\s*' + w + '$').exec(t) || new RegExp('^' + w + '\\s*[:：]?\\s*(.{1,30})$').exec(t); if (m && m[1].trim() && !/수록곡/.test(m[1])) return m[1].trim(); } return ''; };
+      artist = credit('(?:노래|가수)') || credit('(?:Artist|Sung by|Performed by)') || credit('작곡') || credit('(?:Music by|Composed by)');
+    }
+    const flat = title.replace(/\s+/g, '');
+    const body = rows.filter(r => !isHead(r) && (r.chord || r.lyric || SEC.test(r.clean)) && !(flat.length >= 2 && !r.chord && r.clean.replace(/\s+/g, '').indexOf(flat.slice(0, Math.min(flat.length, 8))) >= 0));
+    const chordRows = body.filter(r => r.chord), gaps = [];
+    for (let i = 1; i < chordRows.length; i++) if (chordRows[i].page === chordRows[i - 1].page) gaps.push(chordRows[i - 1].y - chordRows[i].y);
+    gaps.sort((a, b) => a - b); const span = gaps.length ? gaps[gaps.length >> 1] * 0.92 : 220;
+    /* 코드 줄 아래에 실제로 붙은 가사 줄의 글꼴을 기준으로, 떨어져 있는 다른 글꼴의 글(바닥글·안내문)은 버림 */
+    const fontCount = {}; let sysOf = null;
+    for (const r of body) { if (r.chord) sysOf = r; else if (r.lyric && sysOf && sysOf.page === r.page && sysOf.y - r.y < span) fontCount[r.font] = (fontCount[r.font] || 0) + 1; }
+    const lyricFont = Object.keys(fontCount).sort((a, b) => fontCount[b] - fontCount[a])[0];
+    /* 베이스만 적힌 /A 같은 조각은 앞 코드에 붙임 */
+    let last = '';
+    chordRows.forEach(r => { r.chords = r.chords.filter(c => { if (BASS.test(c.t)) { if (!last) return false; c.t = last.split('/')[0] + c.t; } else last = c.t; return true; }); });
+    const systems = []; let sys = null;
+    for (const r of body) {
+      if (SEC.test(r.clean) && !r.chord) { systems.push({ label: r.clean.replace(/^[\[(<]\s*|\s*[\])>:]+$/g, '') }); sys = null; continue; }
+      if (r.chord) { if (r.chords.length) { sys = { ch: r, ly: [] }; systems.push(sys); } continue; }
+      if (sys && sys.ch && sys.ch.page === r.page && sys.ch.y - r.y < span) sys.ly.push(r);
+      else if (hasChords && lyricFont && r.font !== lyricFont) continue;
+      else if (sys && !sys.ch && sys.page === r.page && sys.ly[sys.ly.length - 1].y - r.y < r.h * 2.2) sys.ly.push(r);
+      else { sys = { ch: null, ly: [r], page: r.page }; systems.push(sys); }
+    }
+    const verses = Math.max.apply(null, [1].concat(systems.map(g => g.ly ? g.ly.length : 0)));
+    const out = []; let used = 0, lastChord = '', firstChord = '';
+    for (let v = 0; v < verses; v++) {
+      if (verses > 1) { if (out.length) out.push(''); out.push('# ' + (v + 1) + '절'); }
+      for (const g of systems) {
+        if (g.label) { if (v === 0) { if (out.length && out[out.length - 1] !== '') out.push(''); out.push('# ' + g.label); } continue; }
+        const ly = g.ly[v];
+        if (g.ch && v === 0) { used += g.ch.chords.length; if (!firstChord) firstChord = g.ch.chords[0].t; lastChord = g.ch.chords[g.ch.chords.length - 1].t; }
+        if (ly && g.ch && g.ch.chords.length > 1 && ly.xs.length && ly.xs[0] > g.ch.chords[g.ch.chords.length - 1].x) { if (v === 0) out.push(g.ch.chords.map(c => '[' + c.t + ']').join('  ')); out.push(ly.text.trim()); }
+        else if (ly && g.ch) out.push(mergeLine(g.ch, ly));
+        else if (ly) out.push(ly.text.trim().replace(/^\d\s*[.)]\s*/, ''));
+        else if (g.ch && v === 0) out.push(g.ch.chords.map(c => '[' + c.t + ']').join('  '));
+      }
+    }
+    let key = key0; const rel = RELMIN[key0], base = c => (/^([A-G][#b]?m?)(?!aj)/.exec(c.split('/')[0]) || [])[1] || '';
+    if (rel && base(lastChord) === rel && base(firstChord) === rel) key = rel;
+    return { body: out.join('\n').replace(/\n{3,}/g, '\n\n').trim(), title: title.replace(/\s+/g, ' ').trim(), artist, key, chords: used, lines: rows.length, verses };
+  }
+  root.LMChords = { analyze, draft, pdfToBody };
+})(typeof window !== 'undefined' ? window : globalThis);
