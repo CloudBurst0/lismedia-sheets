@@ -111,12 +111,18 @@
       prevIt = it;
     }
     const txt = r.text.replace(/\s+/g, ' ').trim(); r.clean = txt; r.toks = [];
-    const re = /\S+/g; let m; while ((m = re.exec(r.text))) r.toks.push({ t: normCh(m[0]), x: r.xs[m.index] });
+    const re = /\S+/g; let m;
+    while ((m = re.exec(r.text))) {
+      let t = normCh(m[0]), x = r.xs[m.index], off = m.index;
+      while (!CH.test(t)) { const sp = /^(.+?\/[A-G][#b]?)([A-G].*)$/.exec(t) || /^([A-G][#b]?[^A-G\/]*)([A-G].*)$/.exec(t); if (!sp || !CH.test(sp[1])) break; r.toks.push({ t: sp[1], x }); off += sp[1].length; x = r.xs[off] != null ? r.xs[off] : x + 6; t = sp[2]; }
+      r.toks.push({ t, x });
+    }
     const real = r.toks.filter(t => t.t && !/^(x\d+|\d+x|N\.?C\.?|%|[-–—]+|\d+\.?)$/i.test(t.t));
     r.chord = real.length > 0 && real.every(t => CH.test(t.t) || BASS.test(t.t)) && real.some(t => CH.test(t.t) || BASS.test(t.t)); r.chords = real;
     const words = txt.split(' ').filter(Boolean), han = (txt.match(/[가-힣]/g) || []).length, uniq = new Set(words).size;
     const avg = words.length ? txt.replace(/\s/g, '').length / words.length : 0;
-    r.lyric = !r.chord && !MARK.test(txt) && !(words.length >= 4 && uniq <= 2) && (han >= 2 || (han === 1 && words.length === 1 && txt.length <= 2) || (words.filter(w => /^[A-Za-z',.!?]{2,}$/.test(w)).length >= 2 && avg >= 1.8));
+    const EXPR = /^(a|tempo|rit\.?|ritard\.?|rall\.?|accel\.?|cresc\.?|dim\.?|decresc\.?|poco|molto|più|meno|sempre|subito|fine|coda|to|al|d\.s\.|d\.c\.|segno|fade|out|repeat|simile|mf|mp|p+|f+|sfz)$/i;
+    r.lyric = !r.chord && !MARK.test(txt) && !(words.length && words.every(w => EXPR.test(w))) && !(words.length >= 4 && uniq <= 2) && (han >= 2 || (han === 1 && words.length === 1 && txt.length <= 2) || (words.filter(w => /^[A-Za-z',.!?]{2,}$/.test(w)).length >= 2 && avg >= 1.8));
   }
   function mergeLine(ch, ly) {
     let line = ly.text.replace(/\s+$/, ''); const ins = [];
@@ -163,8 +169,8 @@
       else if (m.type === 'ds' || m.type === 'dc' || m.type === 'fine') i = pick(m, d => d > 0 && d < 100 ? d : null);
       else i = pick(m, d => d > -30 && d < 14 ? Math.abs(d) : null);
       if (i < 0) return null;
-      if (m.type === 'volta') { const near = systems[i].ch.chords.filter(c => c.x <= m.x + 2 && m.x - c.x < 20).map(c => c.x); return { s: i, x: near.length ? Math.min.apply(null, near) - 1 : m.x - 10 }; }
-      if (m.type === 'segno' || m.type === 'coda' || m.type === 'repeat') return { s: i, x: m.x - (m.type === 'repeat' ? 0 : 2) };
+      if (m.type === 'volta') { const near = systems[i].ch.chords.filter(c => c.x <= m.x + 2 && m.x - c.x < 20).map(c => c.x); return { s: i, x: near.length ? Math.min.apply(null, near) - 5 : m.x - 10 }; }
+      if (m.type === 'segno' || m.type === 'coda' || m.type === 'repeat') return { s: i, x: m.x - (m.type === 'repeat' ? 10 : 5) };
       return { s: i, x: m.end };
     };
     const lt = (p, q) => p.s < q.s || (p.s === q.s && p.x < q.x);
