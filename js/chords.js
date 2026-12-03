@@ -129,7 +129,8 @@
     const clefs = mus.filter(i => /^[&?B]/.test(i.str.trim())).sort((a, b) => b.y - a.y || a.x - b.x);
     if (!clefs.length) return '';
     const c = clefs[0]; let sh = 0, fl = 0;
-    mus.forEach(i => { const t = i.str.replace(/\s/g, ''); if (i !== c && /^[#b]+$/.test(t) && Math.abs(i.y - c.y) < 24 && i.x > c.x + 4 && i.x < c.x + (c.w || 16) + 34) { if (t[0] === '#') sh += t.length; else fl += t.length; } });
+    const own = c.str.trim().slice(1).replace(/[^#b]/g, ''); if (own[0] === '#') sh += own.length; else fl += own.length;  /* '& b' 처럼 음자리표와 한 덩어리로 찍힌 조표 */
+    mus.forEach(i => { const t = i.str.replace(/\s/g, ''); if (i !== c && /^[#b]+[c0-9.]*$/.test(t) && Math.abs(i.y - c.y) < 24 && i.x > c.x + 4 && i.x < c.x + (c.w || 16) + 34) { const k = t.replace(/[^#b]/g, ''); if (k[0] === '#') sh += k.length; else fl += k.length; } });
     return sh ? SHARPKEYS[Math.min(sh, 6)] : fl ? FLATKEYS[Math.min(fl, 6)] : 'C';
   }
   /* 도돌이표와 1번·2번 괄호가 있으면 실제 연주 순서대로 펼침: 1절은 처음~1번 괄호, 2절은 도돌이표 시작~(1번 괄호 건너뜀)~2번 괄호~끝 */
@@ -140,33 +141,38 @@
     return { text: text.slice(lead), xs: xs.slice(lead), h: ly.h };
   }
   function unroll(systems, marks) {
-    const idxOf = (m, test) => { let best = -1, bd = 1e9; systems.forEach((g, i) => { if (!g.ch || g.ch.page !== m.page) return; const d = test(m.y - g.ch.y); if (d != null && d < bd) { bd = d; best = i; } }); return best; };
+    const pick = (m, test) => { let best = -1, bd = 1e9; systems.forEach((g, i) => { if (!g.ch || g.ch.page !== m.page) return; const d = test(g.ch.y - m.y); if (d != null && d < bd) { bd = d; best = i; } }); return best; };
     const at = m => {
-      if (m.type === 'volta') {
-        const i = idxOf(m, d => d > 0 && d < 30 ? d : null); if (i < 0) return null;
-        const near = systems[i].ch.chords.filter(c => c.x <= m.x + 2 && m.x - c.x < 20).map(c => c.x);
-        return { s: i, x: near.length ? Math.min.apply(null, near) - 1 : m.x - 10 };
-      }
-      const i = idxOf(m, d => d < 0 && d > -45 ? -d : null); return i < 0 ? null : { s: i, x: m.x };
+      let i;
+      if (m.type === 'repeat') i = pick(m, d => d > 0 && d < 45 ? d : null);
+      else if (m.type === 'ds' || m.type === 'dc' || m.type === 'fine') i = pick(m, d => d > 0 && d < 100 ? d : null);
+      else i = pick(m, d => d > -30 && d < 12 ? Math.abs(d) : null);
+      if (i < 0) return null;
+      if (m.type === 'volta') { const near = systems[i].ch.chords.filter(c => c.x <= m.x + 2 && m.x - c.x < 20).map(c => c.x); return { s: i, x: near.length ? Math.min.apply(null, near) - 1 : m.x - 10 }; }
+      if (m.type === 'segno' || m.type === 'coda') return { s: i, x: m.x - 2 };
+      if (m.type === 'repeat') return { s: i, x: m.x };
+      return { s: i, x: m.end };
     };
-    const v1m = marks.find(m => m.type === 'volta' && m.n === 1), v2m = marks.find(m => m.type === 'volta' && m.n === 2);
-    if (!v1m || !v2m) return null;
-    const V1 = at(v1m), V2 = at(v2m); if (!V1 || !V2) return null;
+    const one = (type, n) => { const m = marks.find(k => k.type === type && (n == null || k.n === n)); return m ? at(m) : null; };
     const lt = (p, q) => p.s < q.s || (p.s === q.s && p.x < q.x);
-    if (!lt(V1, V2)) return null;
     const START = { s: 0, x: -Infinity }, END = { s: systems.length - 1, x: Infinity };
-    let A = START; marks.filter(m => m.type === 'repeat').map(at).filter(p => p && lt(p, V1)).forEach(p => { if (lt(A, p)) A = p; });
+    let V1 = one('volta', 1), V2 = one('volta', 2); if (!V1 || !V2 || !lt(V1, V2)) { V1 = V2 = null; }
+    const DSm = marks.find(k => k.type === 'ds' || k.type === 'dc'), J = DSm ? at(DSm) : null;
+    const SEG = one('segno'), CODA = one('coda'), TOC = one('tocoda'), FINE = one('fine');
+    const target = J ? (DSm.type === 'ds' ? SEG : START) : null;
+    if (!V1 && !(J && target)) return null;
+    let A = START; if (V1) marks.filter(m => m.type === 'repeat').map(at).filter(p => p && lt(p, V1)).forEach(p => { if (lt(A, p)) A = p; });
     const render = (ranges, pass) => {
       const lines = [];
       ranges.forEach(([from, to]) => {
         for (let i = from.s; i <= to.s && i < systems.length; i++) {
           const g = systems[i];
-          if (g.label) { if (pass === 0 && from.s <= i) { if (lines.length && lines[lines.length - 1] !== '') lines.push(''); lines.push('# ' + g.label); } continue; }
+          if (g.label) { if (pass === 0) { if (lines.length && lines[lines.length - 1] !== '') lines.push(''); lines.push('# ' + g.label); } continue; }
           const x0 = i === from.s ? from.x : -Infinity, x1 = i === to.s ? to.x : Infinity;
           const pos = { s: i, x: x0 === -Infinity ? -1e9 : x0 };
-          const inRep = !lt(pos, A) && lt(pos, V1);
-          const lines2 = g.ly || [], li = pass === 1 && inRep && lines2.length > 1 ? 1 : 0;
-          const ly = lines2[li] ? sliceRow(lines2[li], x0, x1) : null;
+          const inRep = V1 && !lt(pos, A) && lt(pos, V1);
+          const ls = g.ly || [], li = Math.min(ls.length - 1, pass === 0 ? 0 : pass === 1 ? (inRep ? 1 : 0) : 2);
+          const ly = li >= 0 && ls[li] ? sliceRow(ls[li], x0, x1) : null;
           const chords = g.ch ? g.ch.chords.filter(c => c.x >= x0 && c.x < x1) : [];
           if (ly && ly.text.trim() && chords.length > 1 && ly.xs[0] > chords[chords.length - 1].x) { lines.push(chords.map(c => '[' + c.t + ']').join('  ')); lines.push(ly.text.trim()); }
           else if (ly && ly.text.trim()) lines.push(chords.length ? mergeLine({ chords }, ly) : ly.text.trim().replace(/^\d\s*[.)]\s*/, ''));
@@ -175,16 +181,40 @@
       });
       return lines;
     };
-    const p1 = render([[START, V2]], 0), p2 = render([[A, V1], [V2, END]], 1);
-    return ['# 1절'].concat(p1, ['', '# 2절'], p2);
+    const out = [];
+    let cur = START;
+    if (V1) { out.push('# 1절'); out.push.apply(out, render([[START, V2]], 0)); out.push('', '# 2절'); out.push.apply(out, render([[A, V1]], 1)); cur = V2; }
+    if (J && target && !lt(J, cur)) {
+      out.push.apply(out, render([[cur, J]], V1 ? 1 : 0));
+      const back = DSm.type === 'ds' ? '# 𝄋 부터 다시 (D.S.)' : '# 처음부터 다시 (D.C.)';
+      out.push('', back);
+      if ((DSm.al === 'coda' || TOC) && TOC && CODA && lt(target, TOC)) { out.push.apply(out, render([[target, TOC]], 2)); out.push('', '# Coda'); out.push.apply(out, render([[CODA, END]], 2)); }
+      else if (FINE && lt(target, FINE)) out.push.apply(out, render([[target, FINE]], 2));
+      else out.push.apply(out, render([[target, END]], 2));
+    } else out.push.apply(out, render([[cur, END]], V1 ? 1 : 0));
+    return out;
   }
   function pdfToBody(pages) {
     const rows = [], headItems = [], marks = [];
     const key0 = pages.length ? keyFromSignature(pages[0]) : '';
-    /* 1번·2번 괄호 숫자와 도돌이표 시작 점(오선 2·3번째 칸에 세로로 찍힌 두 점)을 따로 모아 둠 */
+    /* 반복 표시 수집: 1번·2번 괄호, 도돌이표 점, 𝄋(세뇨), 𝄌(코다), To Coda, D.S., D.C., Fine */
+    const markText = t => /^[1-4]\.$/.test(t) ? 'volta' : /^To\s*Coda/i.test(t) ? 'tocoda' : /^D\.\s?S\./i.test(t) ? 'ds' : /^D\.\s?C\./i.test(t) ? 'dc' : /^Fine$/i.test(t) ? 'fine' : '';
     pages.forEach((items, pi) => {
-      items.forEach(i => { const t = (i.str || '').trim(); if (/^[1-4]\.$/.test(t) && !isMusic(i.font) && (i.h || 10) < 11) marks.push({ type: 'volta', n: parseInt(t, 10), page: pi, x: i.x, y: i.y }); });
       const clefs = items.filter(i => isMusic(i.font) && /^[&?]/.test((i.str || '').trim()) && (i.h || 0) >= 15);
+      items.forEach(i => {
+        const t = (i.str || '').trim(); if (!t) return;
+        if (!isMusic(i.font)) {
+          const k = markText(t); if (!k || (k === 'volta' && (i.h || 10) >= 11)) return;
+          marks.push({ type: k, n: parseInt(t, 10), al: /coda/i.test(t) && k !== 'tocoda' ? 'coda' : /fine/i.test(t) && k !== 'fine' ? 'fine' : '', page: pi, x: i.x, end: i.x + (i.w || 0), y: i.y, key: pi + ':' + Math.round(i.x) + ':' + Math.round(i.y) });
+          return;
+        }
+        if ((i.h || 0) >= 15 && t === '%') marks.push({ type: 'segno', page: pi, x: i.x, y: i.y });
+        else if ((i.h || 0) >= 15 && /^(fi|Ø|ø|Þ|þ|Φ)$/.test(t)) marks.push({ type: 'coda', page: pi, x: i.x, y: i.y });
+        else { /* 도돌이표 점이 '..' 한 덩어리로 찍힌 경우 */
+          const m = /^([b#n\s]*)\.\.$/.exec(t), c = m && clefs.find(k => Math.abs(k.y - i.y) < 16);
+          if (m && c) marks.push({ type: 'repeat', page: pi, x: i.x + (i.w || 0) * m[1].length / Math.max(1, t.length), y: i.y });
+        }
+      });
       const dots = items.filter(i => isMusic(i.font) && (i.str || '').trim() === '.');
       dots.forEach(a => dots.forEach(b => {
         if (a === b || Math.abs(a.x - b.x) > 0.6 || a.y <= b.y || a.y - b.y > 7) return;
@@ -193,7 +223,7 @@
         if (o1 > 0.5 && o1 < 4.5 && o2 > 5 && o2 < 9) marks.push({ type: 'repeat', page: pi, x: a.x, y: (a.y + b.y) / 2 });
       }));
     });
-    const volta = new Set(marks.filter(m => m.type === 'volta').map(m => m.page + ':' + Math.round(m.x) + ':' + Math.round(m.y)));
+    const volta = new Set(marks.filter(m => m.key).map(m => m.key));
     pages.forEach((items, pi) => {
       const text = items.filter(i => i.str && i.str.trim() && !isMusic(i.font) && !volta.has(pi + ':' + Math.round(i.x) + ':' + Math.round(i.y))).map(i => ({ s: i.str, x: i.x, y: i.y, w: i.w, h: i.h || 10, font: i.font || '' }));
       /* 음표 글꼴로 찍힌 작은 #·b 가 코드 글자 바로 오른쪽 위에 붙어 있으면 코드의 일부로 되살림 */
@@ -221,7 +251,7 @@
       artist = credit('(?:노래|가수)') || credit('(?:Artist|Sung by|Performed by)') || credit('작곡') || credit('(?:Music by|Composed by)');
     }
     const flat = title.replace(/\s+/g, '');
-    const body = rows.filter(r => !isHead(r) && (r.chord || r.lyric || SEC.test(r.clean)) && !(flat.length >= 2 && !r.chord && r.clean.replace(/\s+/g, '').indexOf(flat.slice(0, Math.min(flat.length, 8))) >= 0));
+    const body = rows.filter(r => !isHead(r) && (r.chord || r.lyric || SEC.test(r.clean)) && !(flat.length >= 2 && !r.chord && r.clean.replace(/\s+/g, '').length <= flat.length + 4 && r.clean.replace(/\s+/g, '').indexOf(flat.slice(0, Math.min(flat.length, 8))) >= 0));
     const chordRows = body.filter(r => r.chord), gaps = [];
     for (let i = 1; i < chordRows.length; i++) if (chordRows[i].page === chordRows[i - 1].page) gaps.push(chordRows[i - 1].y - chordRows[i].y);
     gaps.sort((a, b) => a - b); const span = gaps.length ? gaps[gaps.length >> 1] * 0.92 : 220;
