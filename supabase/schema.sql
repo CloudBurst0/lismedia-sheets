@@ -43,6 +43,7 @@ create table if not exists tabs (
 );
 
 alter table tabs add column if not exists pdf_url text not null default '';
+alter table songs add column if not exists pdf_url text not null default '';  -- 가요 원본 PDF
 
 -- 곡별 댓글
 create table if not exists comments (

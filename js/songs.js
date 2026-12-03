@@ -58,6 +58,42 @@
     if (!target.children.length) target.append(el('p', 'hint', '아직 가사가 없어요.'));
   }
 
+  /* ---------- 원본 PDF 보기 (곡 화면·수정 화면 공용) ---------- */
+  const toBytes = src => /^data:/.test(src) ? Uint8Array.from(atob(src.split(',')[1]), c => c.charCodeAt(0)) : null;
+  function makeViewer(pre) {
+    const V = { doc: null, zoom: 1, job: 0, src: null };
+    const pages = $(pre + 'Pages'), info = $(pre + 'Info');
+    async function draw() {
+      const job = ++V.job, doc = V.doc; if (!doc) return; pages.textContent = '';
+      const width = Math.max(240, (pages.clientWidth || 600) - 8) * V.zoom, dpr = Math.min(2, window.devicePixelRatio || 1);
+      $(pre + 'Zoom').textContent = Math.round(V.zoom * 100) + '%';
+      for (let n = 1; n <= doc.numPages; n++) {
+        if (job !== V.job) return;
+        const page = await doc.getPage(n), vp0 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: width / vp0.width * dpr });
+        const wrap = el('div', 'pg'), cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+        cv.style.width = Math.round(width) + 'px'; cv.setAttribute('aria-label', n + '쪽'); wrap.append(cv, el('span', 'pg-no', n + ' / ' + doc.numPages)); pages.append(wrap);
+        await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+      }
+    }
+    V.load = async src => {
+      if (src === V.src && V.doc) return draw();
+      V.src = src; const job = ++V.job; pages.textContent = ''; info.textContent = '원본 악보를 여는 중이에요.';
+      try {
+        await loadPdfLib();
+        const bytes = src instanceof Uint8Array ? src.slice() : toBytes(src);
+        const doc = await window.pdfjsLib.getDocument(Object.assign(bytes ? { data: bytes } : { url: src }, { cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/', cMapPacked: true })).promise;
+        if (job !== V.job) return;
+        if (V.doc) { try { V.doc.destroy(); } catch (e) {} }
+        V.doc = doc; info.textContent = '원본 ' + doc.numPages + '쪽'; await draw();
+      } catch (e) { if (job === V.job) info.textContent = '원본 악보를 열지 못했어요.'; }
+    };
+    V.clear = () => { V.job++; V.src = null; pages.textContent = ''; if (V.doc) { try { V.doc.destroy(); } catch (e) {} } V.doc = null; };
+    const z = d => { V.zoom = Math.min(2.5, Math.max(0.5, Math.round((V.zoom + d) * 100) / 100)); draw(); };
+    $(pre + 'In').onclick = () => z(0.25); $(pre + 'Out').onclick = () => z(-0.25);
+    window.addEventListener('resize', () => { if (V.doc && !pages.closest('[hidden]')) { clearTimeout(V.rz); V.rz = setTimeout(draw, 300); } });
+    return V;
+  }
+
   /* ---------- 상태 ---------- */
   const set = Object.assign({ size: 18, gap: 1, chords: true, breaks: true, level: 4, recv: true, pager: true, sort: 'title' }, LS.get('lm_view', {}));
   const saveSet = () => LS.set('lm_view', set);
@@ -123,7 +159,7 @@
     personal.recent = [id].concat(personal.recent.filter(x => x !== id)).slice(0, 40); savePersonal();
     if (!played[id]) { played[id] = 1; Store.play('song', id).catch(() => {}); }
     $('songEmpty').hidden = true; $('songBody').hidden = false; renderList(); renderSong();
-    if (changed) { LM.comments($('songComments'), 'song', id); window.scrollTo(0, 0); }
+    if (changed) { LM.comments($('songComments'), 'song', id); window.scrollTo(0, 0); closeOrig(); }
   }
   function setShift(n) {
     S.shift = mod12(n); sessShift[S.cur] = S.shift;
@@ -140,6 +176,7 @@
     if (s.rec_key) sub.append(el('span', 'badge accent', '권장 키 ' + s.rec_key));
     if (!s.reviewed) sub.append(el('span', 'badge warn', '검수 전'));
     if (/^https:\/\/(www\.|m\.|music\.)?(youtube\.com|youtu\.be)\//.test(s.yt || '')) { const a = el('a', null, '유튜브에서 듣기'); a.href = s.yt; a.target = '_blank'; a.rel = 'noopener'; sub.append(a); }
+    $('origBtn').hidden = !s.pdf_url;
     sub.append(el('span', 'by', (s.updated_by ? s.updated_by + ' 님이 ' + LM.ago(s.updated_at) + ' 수정' : '') + (s.play_count ? ' · ' + s.play_count + '회 연주' : '')));
     const ks = $('keySel'); ks.textContent = '';
     for (let i = 0; i < 12; i++) { const o = el('option', null, keyName(s.orig_key || 'C', i) + (i === 0 ? ' (원)' : '')); o.value = i; ks.append(o); }
@@ -214,10 +251,11 @@
     $('fTags').value = s ? (s.tags || []).join(', ') : ''; $('fYt').value = s ? s.yt || '' : '';
     $('fBody').value = s ? s.body || '' : ''; $('fReviewed').checked = !!(s && s.reviewed);
     $('importMsg').textContent = ''; $('importMsg').classList.remove('err');
+    S.pdfUrl = s && s.pdf_url ? s.pdf_url : ''; S.pdfPending = null; showEditPdf(S.pdfUrl || null);
     $('delBtn').hidden = !s; $('delBtn').textContent = '곡 삭제'; delete $('delBtn').dataset.armed;
     $('songEmpty').hidden = true; $('songBody').hidden = true; $('editForm').hidden = false; drawPreview(); window.scrollTo(0, 0); $('fTitle').focus();
   }
-  function closeEditor() { $('editForm').hidden = true; S.editing = null; if (S.song) { $('songBody').hidden = false; } else { view.classList.remove('has-doc'); $('songEmpty').hidden = false; } }
+  function closeEditor() { $('editForm').hidden = true; S.editing = null; editViewer.clear(); if (S.song) { $('songBody').hidden = false; } else { view.classList.remove('has-doc'); $('songEmpty').hidden = false; } }
   const drawPreview = () => renderSheet($('preview'), { body: $('fBody').value, orig_key: $('fOrig').value }, 0, { chords: true, breaks: true, level: 4 });
   $('editForm').onsubmit = async e => {
     e.preventDefault(); if (!LM.requireNick()) return;
@@ -228,7 +266,10 @@
     if (S.editing) row.id = S.editing;
     $('saveBtn').disabled = true;
     try {
-      const saved = await Store.save('song', row, LM.nick); toast('저장했어요.');
+      if (S.pdfPending) { $('importMsg').textContent = '원본 PDF를 올리는 중이에요.'; await S.pdfPending; }
+      if (S.pdfUrl || (S.song && S.song.pdf_url)) row.pdf_url = S.pdfUrl || '';
+      const saved = await Store.save('song', row, LM.nick);
+      if (Store.missingPdfColumn && row.pdf_url) toast('저장했지만 원본 PDF는 연결되지 않았어요. 운영자가 DB에 원본 PDF 칸을 추가해야 해요.', 7000); else toast('저장했어요.');
       await LM.refresh('song'); S.editing = null; S.cur = null; LM.go('#/songs/' + saved.id);
     } catch (err) { toast('저장하지 못했어요: ' + err.message, 6000); }
     $('saveBtn').disabled = false;
@@ -254,7 +295,8 @@
     const msg = $('importMsg'); msg.classList.remove('err'); msg.textContent = 'PDF를 읽는 중이에요.';
     try {
       await loadPdfLib();
-      const pdf = await window.pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()), cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/', cMapPacked: true }).promise, pages = [];
+      const bytes = new Uint8Array(await f.arrayBuffer()); attachOriginal(f, bytes);
+      const pdf = await window.pdfjsLib.getDocument({ data: bytes.slice(), cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/', cMapPacked: true }).promise, pages = [];
       for (let p = 1; p <= Math.min(pdf.numPages, 10); p++) {
         const page = await pdf.getPage(p); try { await page.getOperatorList(); } catch (e2) {}
         const tc = await page.getTextContent();
@@ -273,6 +315,35 @@
         : '글자는 가져왔지만 코드 줄을 찾지 못했어요. 가사만 들어갔어요.';
     } catch (err) { msg.classList.add('err'); msg.textContent = 'PDF를 읽지 못했어요. (' + String((err && err.message) || err).slice(0, 100) + ')'; }
   };
+  /* 원본 PDF를 수정 화면 옆에 띄우고, 저장할 때 함께 올림 */
+  const editViewer = makeViewer('ep'), songViewer = makeViewer('sp');
+  function showEditPdf(src) {
+    const on = !!src; $('editPdf').hidden = !on; $('editForm').classList.toggle('with-pdf', on);
+    if (on) editViewer.load(src); else editViewer.clear();
+  }
+  function attachOriginal(file, bytes) {
+    if (file.size > 20 * 1024 * 1024) { toast('20MB가 넘는 PDF는 원본으로 붙일 수 없어요. 내용만 가져올게요.', 5000); return; }
+    showEditPdf(bytes);
+    S.pdfPending = Store.uploadPdf(file).then(u => { S.pdfUrl = u; }).catch(err => { toast('원본 PDF를 올리지 못했어요: ' + err.message, 6000); S.pdfUrl = S.song && S.editing ? (S.song.pdf_url || '') : ''; }).finally(() => { S.pdfPending = null; });
+  }
+  $('attachPdf').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    if (f.type && f.type !== 'application/pdf') return toast('PDF 파일만 붙일 수 있어요.');
+    attachOriginal(f, new Uint8Array(await f.arrayBuffer()));
+    $('importMsg').classList.remove('err'); $('importMsg').textContent = '원본 PDF를 붙였어요. 가사와 코드는 그대로 두었어요.';
+  };
+  $('epRemove').onclick = () => { S.pdfUrl = ''; S.pdfPending = null; showEditPdf(null); $('importMsg').textContent = '원본 PDF를 뗐어요. 저장하면 반영돼요.'; };
+  /* 곡 화면의 원본 악보 */
+  function closeOrig() { $('songPdf').hidden = true; $('origBtn').setAttribute('aria-expanded', 'false'); $('origBtn').textContent = '원본 악보'; songViewer.clear(); }
+  $('origBtn').onclick = () => {
+    if (!$('songPdf').hidden) return closeOrig();
+    const u = S.song && S.song.pdf_url; if (!u) return;
+    $('songPdf').hidden = false; $('origBtn').setAttribute('aria-expanded', 'true'); $('origBtn').textContent = '원본 닫기';
+    $('spOpen').hidden = !/^https:\/\//.test(u); if (/^https:\/\//.test(u)) $('spOpen').href = u;
+    songViewer.load(u); $('songPdf').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  $('spClose').onclick = closeOrig;
+
   /* 음원 → 코드 초안 */
   $('audioFile').onchange = async e => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;

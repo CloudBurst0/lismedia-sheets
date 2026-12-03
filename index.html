@@ -7,7 +7,7 @@
 <title>리스메디아 악보창고</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230F7B6C'/%3E%3Cpath d='M7 10.5h18M7 14.5h18M7 18.5h18M7 22.5h18' stroke='white' stroke-width='1.3' opacity='.55'/%3E%3Cellipse cx='13.5' cy='20.5' rx='3.2' ry='2.4' transform='rotate(-20 13.5 20.5)' fill='white'/%3E%3Cpath d='M16.4 19.6V8.2l4.6 1.8' stroke='white' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="css/app.css?v=20261204c">
+<link rel="stylesheet" href="css/app.css?v=20261204d">
 </head>
 <body>
 <div id="app">
@@ -99,7 +99,10 @@
             <a class="back" href="#/songs">목록</a>
             <div class="title-row">
               <h1 id="sTitle"></h1>
-              <button class="icon-btn" id="editBtn" type="button">수정</button>
+              <div class="row">
+                <button class="icon-btn" id="origBtn" type="button" hidden aria-expanded="false">원본 악보</button>
+                <button class="icon-btn" id="editBtn" type="button">수정</button>
+              </div>
             </div>
             <div class="meta" id="sSub"></div>
           </div>
@@ -144,6 +147,13 @@
             </form>
             <p class="hint">그룹은 이 기기에만 저장돼요. 그룹마다 키를 따로 기억해요.</p>
           </div>
+          <section class="orig-pdf" id="songPdf" hidden aria-label="원본 악보">
+            <div class="pdf-bar"><span class="tlabel" id="spInfo"></span><span class="grow"></span>
+              <div class="stepper"><button type="button" id="spOut" aria-label="악보 작게">−</button><span class="sval" id="spZoom">100%</span><button type="button" id="spIn" aria-label="악보 크게">+</button></div>
+              <a class="btn sm" id="spOpen" target="_blank" rel="noopener" hidden>새 창</a>
+              <button class="btn sm" id="spClose" type="button">닫기</button></div>
+            <div class="pdf-pages" id="spPages"></div>
+          </section>
           <div class="sheet" id="sheet"></div>
           <div class="pager" id="pager">
             <button type="button" id="upBtn" aria-label="반 화면 위로">▲</button>
@@ -153,6 +163,13 @@
         </article>
 
         <form class="editor" id="editForm" hidden>
+          <aside class="editor-pdf" id="editPdf" hidden aria-label="원본 악보">
+            <div class="pdf-bar"><span class="tlabel" id="epInfo"></span><span class="grow"></span>
+              <div class="stepper"><button type="button" id="epOut" aria-label="악보 작게">−</button><span class="sval" id="epZoom">100%</span><button type="button" id="epIn" aria-label="악보 크게">+</button></div>
+              <button class="btn sm" id="epRemove" type="button">원본 떼기</button></div>
+            <div class="pdf-pages" id="epPages"></div>
+          </aside>
+          <div class="editor-main">
           <div class="editor-head">
             <h1 id="editTitle">곡 올리기</h1>
             <div class="row">
@@ -162,6 +179,7 @@
           </div>
           <div class="import-bar">
             <label class="btn file">PDF 악보에서 가져오기<input type="file" id="chordPdf" accept="application/pdf,.pdf"></label>
+            <label class="btn file">원본 PDF만 붙이기<input type="file" id="attachPdf" accept="application/pdf,.pdf"></label>
             <label class="btn file">음원 파일로 코드 추정<input type="file" id="audioFile" accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac"></label>
             <span class="status" id="importMsg" role="status"></span>
           </div>
@@ -182,6 +200,7 @@
           <div class="editor-foot">
             <label class="switch"><input type="checkbox" id="fReviewed"> 원곡과 대조해 검수 완료</label>
             <button class="btn danger" id="delBtn" type="button" hidden>곡 삭제</button>
+          </div>
           </div>
         </form>
       </div>
@@ -320,13 +339,13 @@
 
 <div id="toasts" aria-live="polite"></div>
 
-<script src="config.js?v=20261204c"></script>
+<script src="config.js?v=20261204d"></script>
 <script src="lib/supabase.min.js"></script>
-<script src="js/seed.js?v=20261204c"></script>
-<script src="js/store.js?v=20261204c"></script>
-<script src="js/chords.js?v=20261204c"></script>
-<script src="js/app.js?v=20261204c"></script>
-<script src="js/songs.js?v=20261204c"></script>
-<script src="js/tabs.js?v=20261204c"></script>
+<script src="js/seed.js?v=20261204d"></script>
+<script src="js/store.js?v=20261204d"></script>
+<script src="js/chords.js?v=20261204d"></script>
+<script src="js/app.js?v=20261204d"></script>
+<script src="js/songs.js?v=20261204d"></script>
+<script src="js/tabs.js?v=20261204d"></script>
 </body>
 </html>

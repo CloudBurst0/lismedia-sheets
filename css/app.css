@@ -227,7 +227,16 @@ textarea { resize: vertical; min-height: 90px; }
 }
 
 /* 편집 */
-.editor { display: grid; gap: 16px; max-width: 900px; }
+.editor { display: grid; gap: 20px; }
+.editor-main { display: grid; gap: 16px; max-width: 900px; min-width: 0; }
+.editor.with-pdf { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+.editor.with-pdf .editor-main { max-width: none; }
+.editor-pdf { position: sticky; top: 72px; max-height: calc(100vh - 88px); overflow: auto; background: var(--surface); border-radius: var(--radius); padding: 12px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+.orig-pdf { margin: 12px 0 4px; background: var(--surface); border-radius: var(--radius); padding: 12px; display: grid; gap: 10px; max-height: 80vh; overflow: auto; }
+@media (max-width: 860px) {
+  .editor.with-pdf { grid-template-columns: 1fr; }
+  .editor-pdf { position: static; max-height: 55vh; }
+}
 .editor-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .editor-head h1 { font-size: 24px; font-weight: 750; }
 .import-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 14px; background: var(--accent-soft); border-radius: var(--radius); }

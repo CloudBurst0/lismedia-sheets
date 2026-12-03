@@ -24,7 +24,7 @@
     live,
     async list(kind) {
       if (!live) return demoDb()[TABLE[kind]].filter(r => !r.deleted);
-      const cols = kind === 'song' ? 'id,title,artist,alt,year,orig_key,rec_key,tags,yt,reviewed,play_count,created_by,updated_by,created_at,updated_at,body'
+      const cols = kind === 'song' ? '*'
         : 'id,title,artist,src,pdf_url,reviewed,play_count,created_by,updated_by,created_at,updated_at';
       const { data, error } = await sb.from(TABLE[kind]).select(cols).eq('deleted', false).order('title').limit(5000);
       if (error) fail(error); return data;
@@ -41,9 +41,14 @@
         if (i >= 0) t[i] = Object.assign({}, t[i], r); else t.push(Object.assign({ id: uuid(), play_count: 0, deleted: false, created_by: nick || '', created_at: now() }, r));
         const out = i >= 0 ? t[i] : t[t.length - 1]; saveDemo(d); emit(kind); return out;
       }
-      if (r.id) { const id = r.id; delete r.id; const { data, error } = await sb.from(TABLE[kind]).update(r).eq('id', id).select().single(); if (error) fail(error); return data; }
-      r.created_by = nick || ''; delete r.id;
-      const { data, error } = await sb.from(TABLE[kind]).insert(r).select().single(); if (error) fail(error); return data;
+      const run = async rr => {
+        if (rr.id) { const id = rr.id, body = Object.assign({}, rr); delete body.id; return await sb.from(TABLE[kind]).update(body).eq('id', id).select().single(); }
+        const body = Object.assign({}, rr, { created_by: nick || '' }); delete body.id; return await sb.from(TABLE[kind]).insert(body).select().single();
+      };
+      let { data, error } = await run(r);
+      /* DB에 원본 PDF 칸(pdf_url)이 아직 없으면 그 칸만 빼고 저장하고 알려 줌 */
+      if (error && 'pdf_url' in r && /pdf_url/.test(error.message || '')) { const r2 = Object.assign({}, r); delete r2.pdf_url; ({ data, error } = await run(r2)); if (!error) Store.missingPdfColumn = true; }
+      if (error) fail(error); return data;
     },
     async remove(kind, id, nick) { return Store.save(kind, { id, deleted: true }, nick); },
     /* PDF 원본 올리기: 공용 모드는 Supabase 보관함, 체험 모드는 이 브라우저 */
